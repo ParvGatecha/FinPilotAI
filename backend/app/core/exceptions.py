@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.core.config import get_settings
 from app.core.logging import request_id_ctx
 from app.core.monitoring import report_exception
 
@@ -122,7 +123,15 @@ def register_exception_handlers(app: FastAPI) -> None:
             message="An unexpected error occurred.",
             request_id=request_id_ctx.get(),
         )
+        headers: dict[str, str] = {}
+        origin = request.headers.get("origin")
+        allowed_origins = get_settings().cors_origins
+        if origin and (origin.rstrip("/") in allowed_origins or "*" in allowed_origins):
+            headers["Access-Control-Allow-Origin"] = origin
+            headers["Access-Control-Allow-Credentials"] = "true"
+            headers["Vary"] = "Origin"
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content=body.model_dump(),
+            headers=headers,
         )

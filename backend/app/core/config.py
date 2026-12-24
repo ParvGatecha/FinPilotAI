@@ -126,9 +126,13 @@ class Settings(BaseSettings):
             if not stripped:
                 return []
             if stripped.startswith("["):
-                return [str(item).strip() for item in json.loads(stripped) if str(item).strip()]
-            return [origin.strip() for origin in stripped.split(",") if origin.strip()]
-        return value
+                return [
+                    str(item).strip().rstrip("/")
+                    for item in json.loads(stripped)
+                    if str(item).strip()
+                ]
+            return [origin.strip().rstrip("/") for origin in stripped.split(",") if origin.strip()]
+        return [str(origin).strip().rstrip("/") for origin in value if str(origin).strip()]
 
     @property
     def is_production_like(self) -> bool:
