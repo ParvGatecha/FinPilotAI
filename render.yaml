@@ -1,0 +1,44 @@
+services:
+  - type: web
+    name: finpilot-ai-api
+    runtime: python
+    rootDir: backend
+    plan: free
+    autoDeploy: true
+    buildCommand: pip install --upgrade pip && pip install .
+    preDeployCommand: alembic upgrade head && python -m app.core.deployment_check
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DEBUG
+        value: "false"
+      - key: LOG_LEVEL
+        value: INFO
+      - key: STORAGE_BACKEND
+        value: supabase
+      - key: DB_USE_NULL_POOL
+        value: "true"
+      - key: SUPABASE_STORAGE_BUCKET
+        value: finpilot-documents
+      - key: DATABASE_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SUPABASE_JWT_SECRET
+        sync: false
+      - key: SENTRY_DSN
+        sync: false
+      - key: ERROR_WEBHOOK_URL
+        sync: false
+      - key: LLM_PROVIDER
+        value: deterministic
+      - key: LLM_API_KEY
+        sync: false

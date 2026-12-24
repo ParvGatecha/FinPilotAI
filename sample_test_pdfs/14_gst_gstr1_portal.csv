@@ -1,0 +1,2 @@
+return_period,invoice_number,invoice_date,party_name,party_gstin,own_gstin,place_of_supply,taxable_value,igst_amount,cgst_amount,sgst_amount,hsn_code,ewb_number
+2026-11,INV/26-27/1001,2026-11-01,APEX TECH SOLUTIONS INDIA LTD,24AAACA8912K1Z2,24TESTC1234A1Z5,Gujarat,173000.00,0.00,15570.00,15570.00,84713010,EWB-441122334455

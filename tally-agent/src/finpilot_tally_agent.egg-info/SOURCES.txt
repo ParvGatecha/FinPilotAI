@@ -1,0 +1,17 @@
+README.md
+pyproject.toml
+src/finpilot_tally_agent.egg-info/PKG-INFO
+src/finpilot_tally_agent.egg-info/SOURCES.txt
+src/finpilot_tally_agent.egg-info/dependency_links.txt
+src/finpilot_tally_agent.egg-info/entry_points.txt
+src/finpilot_tally_agent.egg-info/requires.txt
+src/finpilot_tally_agent.egg-info/top_level.txt
+src/tally_agent/__init__.py
+src/tally_agent/agent.py
+src/tally_agent/cloud_client.py
+src/tally_agent/config.py
+src/tally_agent/main.py
+src/tally_agent/py.typed
+src/tally_agent/security.py
+src/tally_agent/tally_client.py
+tests/test_tally_agent.py

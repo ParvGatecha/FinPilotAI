@@ -1,0 +1,24 @@
+Metadata-Version: 2.4
+Name: finpilot-tally-agent
+Version: 0.1.0
+Summary: FinPilot AI local Windows connector for Tally Prime HTTP/XML interface
+Requires-Python: >=3.11
+Description-Content-Type: text/markdown
+Requires-Dist: httpx<1.0.0,>=0.28.0
+Requires-Dist: pydantic<3.0.0,>=2.10.0
+Requires-Dist: pydantic-settings<3.0.0,>=2.6.0
+Provides-Extra: dev
+Requires-Dist: pytest>=8.3.0; extra == "dev"
+Requires-Dist: ruff>=0.8.0; extra == "dev"
+Requires-Dist: mypy>=1.13.0; extra == "dev"
+
+# Tally Agent
+
+Connector bridge for synchronizing ledgers, vouchers, GST/TDS entries, and masters between local accounting systems (e.g., Tally Prime / Tally ERP) and FinPilot AI's `integrations` backend module.
+
+## Architectural Boundary
+
+- Communicates exclusively with the FinPilot AI backend API over HTTPS using short-lived organization-scoped integration tokens.
+- Never connects directly to the FinPilot AI database.
+- Enforces idempotency keys on all voucher sync payloads.
+- Maintains local queue/retry semantics for intermittent desktop connectivity (to be implemented in the Integrations phase).
