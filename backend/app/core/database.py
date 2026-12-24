@@ -4,8 +4,15 @@ import uuid
 from collections.abc import Generator
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, Engine, ForeignKey, Uuid, create_engine, text
-from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
+from sqlalchemy import Connection, DateTime, Engine, ForeignKey, Uuid, create_engine, event, text
+from sqlalchemy.orm import (
+    DeclarativeBase,
+    Mapped,
+    Session,
+    SessionTransaction,
+    mapped_column,
+    sessionmaker,
+)
 from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
@@ -104,19 +111,45 @@ def set_rls_context(
     """Bind tenant and user session variables for PostgreSQL Row Level Security.
 
     On PostgreSQL connections, sets transaction-local `app.current_user_id` and
-    `app.current_organization_id` GUCs consumed by RLS policies. No-op on SQLite.
+    `app.current_organization_id` GUCs consumed by RLS policies, and stores the
+    active context on `db.info` so any post-commit queries/refreshes within the
+    same request automatically re-bind the GUCs when a new transaction begins.
+    No-op on SQLite.
     """
+    uid_str = str(user_id) if user_id else ""
+    oid_str = str(organization_id) if organization_id else ""
+    db.info["rls_active"] = True
+    db.info["rls_uid"] = uid_str
+    db.info["rls_oid"] = oid_str
+
     bind = db.get_bind()
     if bind.dialect.name != "postgresql":
         return
 
-    db.execute(
+    if db.in_transaction():
+        db.execute(text("SELECT set_config('app.current_user_id', :uid, true)"), {"uid": uid_str})
+        db.execute(
+            text("SELECT set_config('app.current_organization_id', :oid, true)"),
+            {"oid": oid_str},
+        )
+
+
+@event.listens_for(Session, "after_begin")
+def _rebind_rls_on_new_transaction(
+    session: Session,
+    _transaction: SessionTransaction,
+    connection: Connection,
+) -> None:
+    if connection.dialect.name != "postgresql" or not session.info.get("rls_active"):
+        return
+
+    connection.execute(
         text("SELECT set_config('app.current_user_id', :uid, true)"),
-        {"uid": str(user_id) if user_id else ""},
+        {"uid": str(session.info.get("rls_uid", ""))},
     )
-    db.execute(
+    connection.execute(
         text("SELECT set_config('app.current_organization_id', :oid, true)"),
-        {"oid": str(organization_id) if organization_id else ""},
+        {"oid": str(session.info.get("rls_oid", ""))},
     )
 
 
