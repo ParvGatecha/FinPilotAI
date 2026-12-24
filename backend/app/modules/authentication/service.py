@@ -6,6 +6,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.database import set_rls_context
 from app.core.exceptions import AppError, UnauthorizedError
 from app.modules.authentication.schemas import (
     AuthenticatedUserSummary,
@@ -86,6 +87,9 @@ def get_user_organization_summaries(
     *,
     user_id: Any,
 ) -> list[OrganizationMembershipSummary]:
+    # Bind PostgreSQL RLS user context so organization/member policies allow reading
+    # memberships immediately after unauthenticated login/refresh/verify transactions.
+    set_rls_context(db, user_id=user_id)
     rows = db.execute(
         select(Organization, OrganizationMember)
         .join(OrganizationMember, OrganizationMember.organization_id == Organization.id)
