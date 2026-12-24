@@ -14,9 +14,12 @@ from typing import Any
 
 import httpx
 import jwt
-from fastapi import status
+from fastapi import Depends, status
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
+from app.core.database import get_db
 from app.core.exceptions import AppError, UnauthorizedError
 
 
@@ -199,7 +202,12 @@ class SupabaseAuthClient:
 class LocalDevAuthClient(SupabaseAuthClient):
     """Offline development/test auth store issuing signed HS256 JWTs for local testing only."""
 
-    def __init__(self, settings: Settings | None = None, store_path: Path | None = None) -> None:
+    def __init__(
+        self,
+        settings: Settings | None = None,
+        store_path: Path | None = None,
+        db: Session | None = None,
+    ) -> None:
         super().__init__(settings=settings)
         if self.settings.environment not in ("development", "test"):
             raise AppError(
@@ -213,10 +221,27 @@ class LocalDevAuthClient(SupabaseAuthClient):
                 code="JWT_SECRET_MISSING",
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
+        self.db = db
         base_dir = Path(self.settings.document_storage_dir).resolve().parent
         self.store_path = store_path or (base_dir / "local_dev_users.json")
 
-    def _load_users(self) -> dict[str, dict[str, Any]]:
+    def _ensure_db_table(self) -> None:
+        if self.db is None:
+            return
+        self.db.execute(
+            text(
+                "CREATE TABLE IF NOT EXISTS local_dev_auth_users ("
+                "email VARCHAR(320) PRIMARY KEY, "
+                "salt VARCHAR(64) NOT NULL, "
+                "password_hash VARCHAR(256) NOT NULL, "
+                "user_json TEXT NOT NULL, "
+                "updated_at VARCHAR(64) NOT NULL"
+                ")"
+            )
+        )
+        self.db.flush()
+
+    def _load_file_users(self) -> dict[str, dict[str, Any]]:
         if not self.store_path.exists():
             return {}
         try:
@@ -225,7 +250,78 @@ class LocalDevAuthClient(SupabaseAuthClient):
         except ValueError:
             return {}
 
+    def _load_users(self) -> dict[str, dict[str, Any]]:
+        if self.db is None:
+            return self._load_file_users()
+
+        self._ensure_db_table()
+        rows = self.db.execute(
+            text("SELECT email, salt, password_hash, user_json FROM local_dev_auth_users")
+        ).all()
+        users: dict[str, dict[str, Any]] = {}
+        for email_val, salt_val, hash_val, user_json_val in rows:
+            users[str(email_val).lower()] = {
+                "salt": str(salt_val),
+                "password_hash": str(hash_val),
+                "user": json.loads(str(user_json_val)),
+            }
+
+        # Migrate any legacy file-based local dev accounts into the database automatically
+        file_users = self._load_file_users()
+        migrated = False
+        for email_key, entry in file_users.items():
+            norm = str(email_key).strip().lower()
+            if norm not in users and isinstance(entry, dict) and "password_hash" in entry:
+                users[norm] = entry
+                self._upsert_db_user(norm, entry)
+                migrated = True
+        if migrated:
+            self.db.commit()
+        return users
+
+    def _upsert_db_user(self, email_key: str, entry: dict[str, Any]) -> None:
+        if self.db is None:
+            return
+        now_iso = datetime.now(UTC).isoformat()
+        user_json = json.dumps(entry["user"])
+        existing = self.db.execute(
+            text("SELECT 1 FROM local_dev_auth_users WHERE email = :email"),
+            {"email": email_key},
+        ).first()
+        params = {
+            "email": email_key,
+            "salt": str(entry["salt"]),
+            "password_hash": str(entry["password_hash"]),
+            "user_json": user_json,
+            "updated_at": now_iso,
+        }
+        if existing is None:
+            self.db.execute(
+                text(
+                    "INSERT INTO local_dev_auth_users "
+                    "(email, salt, password_hash, user_json, updated_at) "
+                    "VALUES (:email, :salt, :password_hash, :user_json, :updated_at)"
+                ),
+                params,
+            )
+        else:
+            self.db.execute(
+                text(
+                    "UPDATE local_dev_auth_users "
+                    "SET salt = :salt, password_hash = :password_hash, "
+                    "user_json = :user_json, updated_at = :updated_at "
+                    "WHERE email = :email"
+                ),
+                params,
+            )
+
     def _save_users(self, users: dict[str, dict[str, Any]]) -> None:
+        if self.db is not None:
+            self._ensure_db_table()
+            for email_key, entry in users.items():
+                self._upsert_db_user(str(email_key).strip().lower(), entry)
+            self.db.commit()
+            return
         self.store_path.parent.mkdir(parents=True, exist_ok=True)
         self.store_path.write_text(json.dumps(users, indent=2), encoding="utf-8")
 
@@ -347,9 +443,9 @@ class LocalDevAuthClient(SupabaseAuthClient):
         _ = access_token
 
 
-def get_supabase_auth_client() -> SupabaseAuthClient:
+def get_supabase_auth_client(db: Session = Depends(get_db)) -> SupabaseAuthClient:
     """FastAPI dependency returning Supabase GoTrue or strictly dev-only LocalDevAuthClient."""
     settings = get_settings()
     if settings.local_dev_auth and settings.environment in ("development", "test"):
-        return LocalDevAuthClient(settings=settings)
+        return LocalDevAuthClient(settings=settings, db=db)
     return SupabaseAuthClient(settings=settings)

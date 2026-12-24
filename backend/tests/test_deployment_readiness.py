@@ -183,3 +183,33 @@ def test_local_dev_auth_client_works_in_dev_and_blocks_in_production(tmp_path: P
     assert any("LOCAL_DEV_AUTH" in i for i in prod_settings.audit_production_readiness())
     with pytest.raises(Exception, match="strictly restricted"):
         LocalDevAuthClient(settings=prod_settings, store_path=tmp_path / "prod_users.json")
+
+
+def test_local_dev_auth_persists_credentials_in_database(tmp_path: Path) -> None:
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    eng = create_engine(f"sqlite:///{tmp_path / 'auth.db'}")
+    session_factory = sessionmaker(bind=eng, autoflush=False, autocommit=False)
+    dev_settings = Settings(
+        environment="development",
+        local_dev_auth=True,
+        supabase_jwt_secret="local-dev-secret-at-least-32-chars-long",
+    )
+    missing_file = tmp_path / "ephemeral_removed.json"
+
+    with session_factory() as db1:
+        auth1 = LocalDevAuthClient(settings=dev_settings, store_path=missing_file, db=db1)
+        reg = auth1.sign_up(
+            email="persist@render.dev", password="Password123!", full_name="Persistent User"
+        )
+        assert reg.user is not None
+
+    assert not missing_file.exists()
+
+    with session_factory() as db2:
+        auth2 = LocalDevAuthClient(settings=dev_settings, store_path=missing_file, db=db2)
+        logged = auth2.sign_in_with_password(email="persist@render.dev", password="Password123!")
+        assert logged.session is not None and "access_token" in logged.session
+
+    eng.dispose()
